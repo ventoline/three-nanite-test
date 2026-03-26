@@ -18015,78 +18015,6 @@ var InstancedBufferAttribute = class extends BufferAttribute {
     return data;
   }
 };
-var SphereGeometry = class extends BufferGeometry {
-  constructor(radius = 1, widthSegments = 32, heightSegments = 16, phiStart = 0, phiLength = Math.PI * 2, thetaStart = 0, thetaLength = Math.PI) {
-    super();
-    this.type = "SphereGeometry";
-    this.parameters = {
-      radius,
-      widthSegments,
-      heightSegments,
-      phiStart,
-      phiLength,
-      thetaStart,
-      thetaLength
-    };
-    widthSegments = Math.max(3, Math.floor(widthSegments));
-    heightSegments = Math.max(2, Math.floor(heightSegments));
-    const thetaEnd = Math.min(thetaStart + thetaLength, Math.PI);
-    let index = 0;
-    const grid = [];
-    const vertex2 = new Vector3();
-    const normal = new Vector3();
-    const indices = [];
-    const vertices = [];
-    const normals = [];
-    const uvs = [];
-    for (let iy = 0; iy <= heightSegments; iy++) {
-      const verticesRow = [];
-      const v = iy / heightSegments;
-      let uOffset = 0;
-      if (iy === 0 && thetaStart === 0) {
-        uOffset = 0.5 / widthSegments;
-      } else if (iy === heightSegments && thetaEnd === Math.PI) {
-        uOffset = -0.5 / widthSegments;
-      }
-      for (let ix = 0; ix <= widthSegments; ix++) {
-        const u = ix / widthSegments;
-        vertex2.x = -radius * Math.cos(phiStart + u * phiLength) * Math.sin(thetaStart + v * thetaLength);
-        vertex2.y = radius * Math.cos(thetaStart + v * thetaLength);
-        vertex2.z = radius * Math.sin(phiStart + u * phiLength) * Math.sin(thetaStart + v * thetaLength);
-        vertices.push(vertex2.x, vertex2.y, vertex2.z);
-        normal.copy(vertex2).normalize();
-        normals.push(normal.x, normal.y, normal.z);
-        uvs.push(u + uOffset, 1 - v);
-        verticesRow.push(index++);
-      }
-      grid.push(verticesRow);
-    }
-    for (let iy = 0; iy < heightSegments; iy++) {
-      for (let ix = 0; ix < widthSegments; ix++) {
-        const a = grid[iy][ix + 1];
-        const b = grid[iy][ix];
-        const c = grid[iy + 1][ix];
-        const d = grid[iy + 1][ix + 1];
-        if (iy !== 0 || thetaStart > 0)
-          indices.push(a, b, d);
-        if (iy !== heightSegments - 1 || thetaEnd < Math.PI)
-          indices.push(b, c, d);
-      }
-    }
-    this.setIndex(indices);
-    this.setAttribute("position", new Float32BufferAttribute(vertices, 3));
-    this.setAttribute("normal", new Float32BufferAttribute(normals, 3));
-    this.setAttribute("uv", new Float32BufferAttribute(uvs, 2));
-  }
-  copy(source) {
-    super.copy(source);
-    this.parameters = Object.assign({}, source.parameters);
-    return this;
-  }
-  static fromJSON(data) {
-    return new SphereGeometry(data.radius, data.widthSegments, data.heightSegments, data.phiStart, data.phiLength, data.thetaStart, data.thetaLength);
-  }
-};
 function convertArray(array, type, forceClone) {
   if (!array || !forceClone && array.constructor === type)
     return array;
@@ -24542,12 +24470,24 @@ var _MeshletObject3D = class {
     const vertexTexture = this.createVerticesTexture(nonIndexedMeshlets);
     this.instancedGeometry = new InstancedBufferGeometry();
     this.instancedGeometry.instanceCount = 0;
-    const positionAttribute = new InstancedBufferAttribute(new Float32Array(1152), 3);
+    const positionAttribute = new InstancedBufferAttribute(
+      new Float32Array(1152),
+      3
+    );
     this.instancedGeometry.setAttribute("position", positionAttribute);
-    this.localPositionAttribute = new InstancedBufferAttribute(new Float32Array(meshlets.length), 3);
-    this.instancedGeometry.setAttribute("localPosition", this.localPositionAttribute);
+    this.localPositionAttribute = new InstancedBufferAttribute(
+      new Float32Array(meshlets.length * 3),
+      3
+    );
+    this.instancedGeometry.setAttribute(
+      "localPosition",
+      this.localPositionAttribute
+    );
     this.localPositionAttribute.usage = StaticDrawUsage;
-    this.indicesAttribute = new InstancedBufferAttribute(new Float32Array(meshlets.length), 1);
+    this.indicesAttribute = new InstancedBufferAttribute(
+      new Float32Array(meshlets.length),
+      1
+    );
     this.instancedGeometry.setAttribute("index", this.indicesAttribute);
     this.indicesAttribute.usage = StaticDrawUsage;
     const material = new ShaderMaterial({
@@ -24578,20 +24518,23 @@ var _MeshletObject3D = class {
                 }
             `,
       fragmentShader: `
-                flat in int meshInstanceID;
                 flat in int meshletInstanceID;
-                flat in int vertexID;
 
-                float rand(float co) {
-                    return fract(sin((co + 1.0) * 12.9898) * 43758.5453);
+                vec3 hashColor(int seed) {
+                    uint x = uint(seed);
+                    x = ((x >> 16u) ^ x) * 0x45d9f3bu;
+                    x = ((x >> 16u) ^ x) * 0x45d9f3bu;
+                    x = (x >> 16u) ^ x;
+                    return vec3(
+                        float((x & 0xFF0000u) >> 16u) / 255.0,
+                        float((x & 0x00FF00u) >> 8u) / 255.0,
+                        float(x & 0x0000FFu) / 255.0
+                    );
                 }
 
                 void main() {
-                    float id = float(meshletInstanceID);
-                    float r = rand(id * 11.212);
-                    float g = rand(id * 21.212);
-                    float b = rand(id * 31.212);
-                    gl_FragColor = vec4(r, g, b, 1.0);
+                    vec3 color = hashColor(meshletInstanceID);
+                    gl_FragColor = vec4(color, 1.0);
                 }
             `,
       uniforms: {
@@ -24622,16 +24565,26 @@ var _MeshletObject3D = class {
   }
   sphereApplyMatrix4(center, radius, matrix) {
     radius = radius * matrix.getMaxScaleOnAxis();
-    return { center: Vertex.applyMatrix4(center, matrix.elements), radius };
+    return {
+      center: Vertex.applyMatrix4(center, matrix.elements),
+      radius
+    };
   }
   isMeshletVisible(meshlet, meshletMatrixWorld, cameraMatrixWorld, screenHeight) {
-    const completeProj = this.tempMatrix.multiplyMatrices(cameraMatrixWorld, meshletMatrixWorld);
+    const completeProj = this.tempMatrix.multiplyMatrices(
+      cameraMatrixWorld,
+      meshletMatrixWorld
+    );
     const projectedBounds = this.sphereApplyMatrix4(
       meshlet.boundingVolume.center,
       Math.max(meshlet.clusterError, 1e-9),
       completeProj
     );
-    const clusterError = this.projectErrorToScreen(projectedBounds.center, projectedBounds.radius, screenHeight);
+    const clusterError = this.projectErrorToScreen(
+      projectedBounds.center,
+      projectedBounds.radius,
+      screenHeight
+    );
     if (!meshlet.parentBoundingVolume)
       console.log(meshlet);
     const parentProjectedBounds = this.sphereApplyMatrix4(
@@ -24639,7 +24592,11 @@ var _MeshletObject3D = class {
       Math.max(meshlet.parentError, 1e-9),
       completeProj
     );
-    const parentError = this.projectErrorToScreen(parentProjectedBounds.center, parentProjectedBounds.radius, screenHeight);
+    const parentError = this.projectErrorToScreen(
+      parentProjectedBounds.center,
+      parentProjectedBounds.radius,
+      screenHeight
+    );
     const errorThreshold = 0.1;
     const visible = clusterError <= errorThreshold && parentError > errorThreshold;
     return visible;
@@ -24664,7 +24621,12 @@ var _MeshletObject3D = class {
     let j = 0;
     for (let meshletMatrix of this.meshletMatrices) {
       this.traverseMeshlets(this.rootMeshlet, (meshlet) => {
-        const isVisible = this.isMeshletVisible(meshlet, meshletMatrix, cameraMatrixWorld, screenHeight);
+        const isVisible = this.isMeshletVisible(
+          meshlet,
+          meshletMatrix,
+          cameraMatrixWorld,
+          screenHeight
+        );
         if (isVisible) {
           const processedMeshlet = this.meshletsProcessed.get(meshlet);
           if (!processedMeshlet)
@@ -24686,7 +24648,10 @@ var _MeshletObject3D = class {
   }
   meshletToNonIndexedVertices(meshlet) {
     const g = new BufferGeometry();
-    g.setAttribute("position", new Float32BufferAttribute(meshlet.vertices_raw, 3));
+    g.setAttribute(
+      "position",
+      new Float32BufferAttribute(meshlet.vertices_raw, 3)
+    );
     g.setIndex(new Uint32BufferAttribute(meshlet.indices_raw, 1));
     const nonIndexed = g.toNonIndexed();
     const v = new Float32Array(1152);
@@ -24705,7 +24670,12 @@ var _MeshletObject3D = class {
     }
     let verticesPacked = [];
     for (let i = 0; i < vertices.length; i += 3) {
-      verticesPacked.push([vertices[i + 0], vertices[i + 1], vertices[i + 2], 0]);
+      verticesPacked.push([
+        vertices[i + 0],
+        vertices[i + 1],
+        vertices[i + 2],
+        0
+      ]);
     }
     const size = _MeshletObject3D.VERTICES_TEXTURE_SIZE;
     const buffer = new Float32Array(size * size * 4);
@@ -24726,28 +24696,58 @@ var _MeshletObject3D = class {
     tempMesh.position.copy(position);
     tempMesh.updateMatrixWorld();
     this.meshletMatrices.push(tempMesh.matrixWorld.clone());
-    this.localPositionAttribute = new InstancedBufferAttribute(new Float32Array(this.meshlets.length * this.meshletMatrices.length), 3);
-    this.instancedGeometry.setAttribute("localPosition", this.localPositionAttribute);
+    this.localPositionAttribute = new InstancedBufferAttribute(
+      new Float32Array(this.meshlets.length * this.meshletMatrices.length * 3),
+      3
+    );
+    this.instancedGeometry.setAttribute(
+      "localPosition",
+      this.localPositionAttribute
+    );
     this.localPositionAttribute.usage = StaticDrawUsage;
-    this.indicesAttribute = new InstancedBufferAttribute(new Float32Array(this.meshlets.length * this.meshletMatrices.length), 1);
+    this.indicesAttribute = new InstancedBufferAttribute(
+      new Float32Array(this.meshlets.length * this.meshletMatrices.length),
+      1
+    );
     this.instancedGeometry.setAttribute("index", this.indicesAttribute);
     this.indicesAttribute.usage = StaticDrawUsage;
   }
 };
 var MeshletObject3D = _MeshletObject3D;
-MeshletObject3D.VERTICES_TEXTURE_SIZE = 1024;
+MeshletObject3D.VERTICES_TEXTURE_SIZE = 2048;
 
 // src/App.ts
 var App = class {
   constructor(canvas) {
     this.canvas = canvas;
-    this.renderer = new WebGLRenderer({ canvas: this.canvas, antialias: true });
+    this.renderer = new WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true
+    });
     this.scene = new Scene();
-    this.camera = new PerspectiveCamera(32, this.canvas.width / this.canvas.height, 0.01, 1e4);
+    this.camera = new PerspectiveCamera(
+      32,
+      this.canvas.width / this.canvas.height,
+      0.01,
+      1e4
+    );
     this.camera.position.z = 1;
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.target.set(0, 0.3, 0);
     this.controls.update();
+    document.addEventListener("keydown", (event) => {
+      let direction = new Vector3();
+      let speed = 0.25;
+      console.log(event.key);
+      if (event.key === "ArrowUp") {
+        this.camera.getWorldDirection(direction);
+        this.camera.position.addScaledVector(direction, speed);
+      }
+      if (event.key === "ArrowDown") {
+        this.camera.getWorldDirection(direction);
+        this.camera.position.addScaledVector(direction, -speed);
+      }
+    });
     this.stats = new BetterStats(this.renderer);
     document.body.appendChild(this.stats.domElement);
     this.statsT = new stats_module_default();
@@ -24765,47 +24765,8 @@ var App = class {
     }
     return fract(Math.sin((co + 1) * 12.9898) * 43758.5453);
   }
-  createSphere(radius, color, position) {
-    let g = new SphereGeometry(radius);
-    const m = new MeshBasicMaterial({
-      wireframe: true,
-      side: 0,
-      color
-    });
-    const mesh = new Mesh(g, m);
-    mesh.position.set(position[0], position[1], position[2]);
-    this.scene.add(mesh);
-  }
-  createMesh(vertices, indices, params, DEBUG = false) {
-    let g = new BufferGeometry();
-    g.setAttribute("position", new Float32BufferAttribute(vertices, 3));
-    g.setIndex(new Uint16BufferAttribute(indices, 1));
-    const m = new MeshBasicMaterial({
-      wireframe: false,
-      color: params.color ? params.color : 16777215,
-      transparent: params.opacity ? true : false,
-      opacity: params.opacity ? params.opacity : 0
-    });
-    const mesh = new Mesh(g, m);
-    if (params.position) {
-      mesh.position.set(params.position[0], params.position[1], params.position[2]);
-    }
-    if (params.scale) {
-      mesh.scale.set(params.scale[0], params.scale[1], params.scale[2]);
-    }
-    this.scene.add(mesh);
-    return mesh;
-  }
-  showMeshlets(meshlets, position, scale, color) {
-    let meshes = [];
-    for (let i = 0; i < meshlets.length; i++) {
-      const meshlet_color = color ? color : App.rand(i) * 16777215;
-      const mesh = this.createMesh(meshlets[i].vertices_raw, meshlets[i].indices_raw, { color: meshlet_color, position, scale });
-      meshes.push(mesh);
-    }
-    return meshes;
-  }
   async processObj(objURL) {
+    console.log("process obj;k ", objURL);
     OBJLoaderIndexed.load(objURL, async (objMesh) => {
       const objVertices = objMesh.vertices;
       const objIndices = objMesh.indices;
@@ -24813,7 +24774,12 @@ var App = class {
       const yO = -0.3;
       const DEBUG = false;
       async function appendMeshlets(simplifiedGroup, bounds, error) {
-        const split = await MeshletCreator.build(simplifiedGroup.vertices_raw, simplifiedGroup.indices_raw, 255, 128);
+        const split = await MeshletCreator.build(
+          simplifiedGroup.vertices_raw,
+          simplifiedGroup.indices_raw,
+          255,
+          128
+        );
         for (let s of split) {
           s.clusterError = error;
           s.boundingVolume = bounds;
@@ -24821,7 +24787,7 @@ var App = class {
         return split;
       }
       let previousMeshlets = /* @__PURE__ */ new Map();
-      const step = async (meshlets2, y2, scale = [1, 1, 1], lod) => {
+      const step = async (meshlets2, y2, scale = [0.1, 0.1, 0.1], lod) => {
         if (previousMeshlets.size === 0) {
           for (let m2 of meshlets2)
             previousMeshlets.set(m2.id, m2);
@@ -24831,21 +24797,30 @@ var App = class {
         if (nparts > 1) {
           grouped = await MeshletGrouper.group(meshlets2, nparts);
         }
+        console.log("grouped", grouped);
         let x = 0;
         let splitOutputs = [];
         for (let i = 0; i < grouped.length; i++) {
           const group = grouped[i];
           const mergedGroup = MeshletMerger.merge(group);
           const cleanedMergedGroup = await MeshletCleaner.clean(mergedGroup);
-          const simplified = await MeshletSimplifier_wasm.simplify(cleanedMergedGroup, cleanedMergedGroup.indices_raw.length / 2);
-          const localScale = await MeshSimplifyScale.scaleError(simplified.meshlet);
+          const simplified = await MeshletSimplifier_wasm.simplify(
+            cleanedMergedGroup,
+            cleanedMergedGroup.indices_raw.length / 2
+          );
+          const localScale = await MeshSimplifyScale.scaleError(
+            simplified.meshlet
+          );
           let meshSpaceError = simplified.result_error * localScale;
           let childrenError = 0;
           for (let m2 of group) {
             const previousMeshlet = previousMeshlets.get(m2.id);
             if (!previousMeshlet)
               throw Error("Could not find previous meshler");
-            childrenError = Math.max(childrenError, previousMeshlet.clusterError);
+            childrenError = Math.max(
+              childrenError,
+              previousMeshlet.clusterError
+            );
           }
           meshSpaceError += childrenError;
           for (let m2 of group) {
@@ -24855,7 +24830,11 @@ var App = class {
             previousMeshlet.parentError = meshSpaceError;
             previousMeshlet.parentBoundingVolume = simplified.meshlet.boundingVolume;
           }
-          const out = await appendMeshlets(simplified.meshlet, simplified.meshlet.boundingVolume, meshSpaceError);
+          const out = await appendMeshlets(
+            simplified.meshlet,
+            simplified.meshlet.boundingVolume,
+            meshSpaceError
+          );
           for (let o of out) {
             previousMeshlets.set(o.id, o);
             splitOutputs.push(o);
@@ -24868,9 +24847,24 @@ var App = class {
             s.parents.push(...group);
           }
           if (DEBUG) {
-            this.showMeshlets(group, [x + xO * 1, y2, 0], [1, 1, 1], App.rand(i) * 16777215);
-            this.showMeshlets([cleanedMergedGroup], [x + xO * 2, y2, 0], [1, 1, 1], App.rand(i) * 16777215);
-            this.showMeshlets([simplified.meshlet], [+(xO * 3), y2, 0], [1, 1, 1], App.rand(i) * 16777215);
+            this.showMeshlets(
+              group,
+              [x + xO * 1, y2, 0],
+              [1, 1, 1],
+              App.rand(i) * 16777215
+            );
+            this.showMeshlets(
+              [cleanedMergedGroup],
+              [x + xO * 2, y2, 0],
+              [1, 1, 1],
+              App.rand(i) * 16777215
+            );
+            this.showMeshlets(
+              [simplified.meshlet],
+              [+(xO * 3), y2, 0],
+              [1, 1, 1],
+              App.rand(i) * 16777215
+            );
           }
         }
         if (DEBUG) {
@@ -24879,16 +24873,26 @@ var App = class {
         }
         return splitOutputs;
       };
-      const meshlets = await MeshletCreator.build(objVertices, objIndices, 255, 128);
-      console.log(meshlets);
+      const meshlets = await MeshletCreator.build(
+        objVertices,
+        objIndices,
+        255,
+        128
+      );
       let rootMeshlet = null;
       const maxLOD = 25;
       let y = 0;
       let inputs = meshlets;
       for (let lod = 0; lod < maxLOD; lod++) {
         const outputs = await step(inputs, y, [1, 1, 1], lod);
-        console.log("inputs", inputs.map((m2) => m2.indices_raw.length / 3));
-        console.log("outputs", outputs.map((m2) => m2.indices_raw.length / 3));
+        console.log(
+          "inputs",
+          inputs.map((m2) => m2.indices_raw.length / 3)
+        );
+        console.log(
+          "outputs",
+          outputs.map((m2) => m2.indices_raw.length / 3)
+        );
         if (outputs.length === 1) {
           console.log("WE are done at lod", lod);
           rootMeshlet = outputs[0];
@@ -24917,9 +24921,9 @@ var App = class {
       console.log("total meshlets", allMeshlets.length);
       const m = new MeshletObject3D(allMeshlets, this.lodStat);
       this.scene.add(m.mesh);
-      for (let x = 0; x < 20; x++) {
-        for (let y2 = 0; y2 < 20; y2++) {
-          m.addMeshletAtPosition(new Vector3(x, 0, y2));
+      for (let x = 0; x < 5; x++) {
+        for (let y2 = 0; y2 < 5; y2++) {
+          m.addMeshletAtPosition(new Vector3(x * 20, 0, y2 * 20));
         }
       }
     });
